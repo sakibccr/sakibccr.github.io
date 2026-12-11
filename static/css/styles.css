@@ -1,9 +1,12 @@
-
 :root {
     color-scheme: dark;
 
-    --accent: #8ab4f8;
-    --muted: #999;
+    --background: rgb(15, 23, 42);
+    --surface: #1e293b;
+    --text: #e2e8f0;
+    --accent: #93c5fd;
+    --muted: #94a3b8;
+
     --content-width: 65ch;
     --page-padding: 1.25rem;
 
@@ -24,6 +27,7 @@
 
 html {
     scroll-behavior: smooth;
+    background: var(--background);
 }
 
 body {
@@ -33,9 +37,13 @@ body {
     width: 100%;
     max-width: var(--content-width);
     min-height: 100vh;
+    min-height: 100dvh;
 
     margin: 0 auto;
     padding: 0 var(--page-padding);
+
+    color: var(--text);
+    background: var(--background);
 
     font-family: "Montserrat", sans-serif;
     font-size: 1rem;
@@ -65,13 +73,12 @@ nav a {
 
     transition:
         transform var(--transition),
-        letter-spacing var(--transition),
         color var(--transition);
 }
 
 nav a:hover {
-    transform: translateY(-2px) rotate(-1deg);
-    letter-spacing: 0.3px;
+    transform: translateY(-2px);
+    color: var(--accent);
 }
 
 /* Content */
@@ -80,12 +87,21 @@ section {
     margin-bottom: var(--spacing-xl);
 }
 
+article {
+    min-width: 0;
+}
+
+article + article {
+    margin-top: var(--spacing-xl);
+}
+
 h1,
 h2,
 h3,
 h4 {
     line-height: 1.25;
     margin: 2rem 0 var(--spacing-sm);
+    text-wrap: balance;
 }
 
 h1 {
@@ -109,22 +125,30 @@ h4 {
 
 p {
     margin: var(--spacing-md) 0;
+    text-wrap: pretty;
 }
 
 /* Links and focus */
 
 a {
     color: inherit;
+    transition: color var(--transition);
 }
 
-a:focus-visible,
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
+a:hover {
+    color: var(--accent);
+}
+
+:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
-    border-radius: 2px;
+}
+
+/* Selection */
+
+::selection {
+    color: #111;
+    background: var(--accent);
 }
 
 /* Lists */
@@ -156,7 +180,9 @@ ul li:hover::marker {
 blockquote {
     margin: var(--spacing-lg) 0;
     padding-left: 1rem;
+    border-left: 2px solid var(--surface);
     font-style: italic;
+    color: var(--muted);
 }
 
 /* Code */
@@ -174,6 +200,9 @@ pre {
 code {
     padding: 0.15em 0.35em;
     font-size: 0.9em;
+    background: var(--surface);
+    border-radius: 3px;
+    overflow-wrap: anywhere;
 }
 
 pre {
@@ -185,6 +214,10 @@ pre {
 
     line-height: 1.5;
     tab-size: 4;
+    white-space: pre;
+
+    background: var(--surface);
+    border-radius: 4px;
 }
 
 pre code {
@@ -256,6 +289,7 @@ article time {
 footer {
     margin-top: auto;
     font-size: 0.9rem;
+    color: var(--muted);
 }
 
 footer p {
@@ -305,3 +339,4 @@ footer p {
         animation-iteration-count: 1 !important;
     }
 }
+
