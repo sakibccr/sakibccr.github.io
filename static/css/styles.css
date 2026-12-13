@@ -1,12 +1,13 @@
 :root {
-    color-scheme: light;
+    color-scheme: light dark;
 
-    /* Cozy Warm Paper & Espresso Palette */
-    --bg: #f6f3eb;
-    --surface: #ece6d8;
-    --text: #2c2825;
-    --accent: #9c4a2e;
-    --muted: #6b635b;
+    /* Light Mode: Warm Paper & Espresso */
+    --bg: #f4f7f2;
+    --surface: #e4ece0;
+    --text: #1c2821;
+    --accent: #c85a28;
+    --muted: #52665a;
+    --selection-text: #ffffff;
 
     /* Typography & Layout */
     --font-stack: Palatino, Georgia, serif, system-ui, -apple-system, BlinkMacSystemFont,
@@ -18,6 +19,18 @@
 
     --content-width: 60ch;
     --spacing: 1.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        /* Dark Mode: Warm Charcoal & Amber */
+        --bg: #131c17;
+        --surface: #1e2b24;
+        --text: #e4ebe6;
+        --accent: #f09d51;
+        --muted: #93a69b;
+        --selection-text: #131c17;
+    }
 }
 
 *,
@@ -137,7 +150,7 @@ a:hover {
 }
 
 ::selection {
-    color: #ffffff;
+    color: var(--selection-text);
     background: var(--accent);
 }
 
