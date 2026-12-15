@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import email.utils
+import html
 import logging
 import re
 import shutil
@@ -10,8 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import htmlmin
 import markdown
+import minify_html
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from slugify import slugify
 
@@ -21,6 +22,8 @@ FRONTMATTER_RE = re.compile(
     r"\A\+\+\+[ \t]*\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n|\Z)",
     re.DOTALL,
 )
+FIRST_P_RE = re.compile(r"<p>(.*?)</p>", re.DOTALL)
+TAG_RE = re.compile(r"<[^>]+>")
 
 
 def to_rfc822(val: dt.datetime | None) -> str:
@@ -28,10 +31,24 @@ def to_rfc822(val: dt.datetime | None) -> str:
     if not val:
         return ""
     if isinstance(val, dt.date) and not isinstance(val, dt.datetime):
-        val = dt.datetime.combine(val, dt.time.min)
-    if val.tzinfo is None:
+        val = dt.datetime.combine(val, dt.time.min, tzinfo=dt.UTC)
+    elif val.tzinfo is None:
         val = val.replace(tzinfo=dt.UTC)
     return email.utils.format_datetime(val)
+
+
+def extract_description(html_content: str, max_len: int = 160) -> str:
+    """Extract a plain-text meta description from opening paragraphs."""
+    paragraphs = [
+        " ".join(html.unescape(TAG_RE.sub("", m)).split())
+        for m in FIRST_P_RE.findall(html_content)
+    ]
+    text = " ".join(p for p in paragraphs if p)
+    if not text:
+        return ""
+    if len(text) <= max_len:
+        return text
+    return text[:max_len].rsplit(" ", 1)[0].rstrip(".,;:") + "..."
 
 
 @dataclass(frozen=True)
@@ -73,9 +90,15 @@ class Page:
             return getattr(self, key)
         return self.metadata[key]
 
-    def to_context(self) -> dict[str, Any]:
+    def to_context(self, site_url: str = "") -> dict[str, Any]:
         """Export page attributes as flat template context."""
-        return {
+        base = site_url.rstrip("/")
+        full_url = f"{base}{self.url}" if base else self.url
+        auto_desc = extract_description(self.content)
+
+        context: dict[str, Any] = {
+            "canonical_url": full_url,
+            **({"description": auto_desc} if auto_desc else {}),
             **self.metadata,
             "title": self.title,
             "slug": self.slug,
@@ -86,6 +109,7 @@ class Page:
             "url": self.url,
             "page": self,
         }
+        return context
 
     @classmethod
     def from_file(cls, filepath: Path, md: markdown.Markdown) -> Page:
@@ -105,9 +129,11 @@ class Page:
         if not is_page and not is_draft and not parsed_dt:
             raise ValueError(f"Missing required metadata 'datetime' in {filepath}")
 
-        # Normalize date-only TOML literals to full datetimes
+        # Normalize date-only and naive datetimes to UTC so sorting never fails
         if isinstance(parsed_dt, dt.date) and not isinstance(parsed_dt, dt.datetime):
-            parsed_dt = dt.datetime.combine(parsed_dt, dt.time.min)
+            parsed_dt = dt.datetime.combine(parsed_dt, dt.time.min, tzinfo=dt.UTC)
+        elif isinstance(parsed_dt, dt.datetime) and parsed_dt.tzinfo is None:
+            parsed_dt = parsed_dt.replace(tzinfo=dt.UTC)
 
         md.reset()
         title = meta.get("title", filepath.stem)
@@ -140,7 +166,6 @@ class SiteBuilder:
         self.static_dir = (self.base_dir / static_dir).resolve()
         self.layout_dir = (self.base_dir / layout_dir).resolve()
 
-        # Load configuration from TOML file if it exists
         config_path = self.base_dir / config_filename
         file_config: dict[str, Any] = {}
         if config_path.is_file():
@@ -154,14 +179,13 @@ class SiteBuilder:
 
         self.build_time = dt.datetime.now(dt.UTC)
 
-        # Combine loaded config with dynamic runtime fields
         self.site_config: dict[str, Any] = {
             "tld": "reveille.xyz",
             "author": "Sakib Hasan",
             "site_url": "https://reveille.xyz",
-            **file_config,  # Values from config.toml override defaults above
+            **file_config,
             "build_time": self.build_time,
-            "now": self.build_time,  # Required by base.html footer
+            "now": self.build_time,
             "static_dir": self.static_dir.name,
         }
 
@@ -197,7 +221,7 @@ class SiteBuilder:
     def render_to_file(
         self, template_name: str, rel_dest: str | Path, **context: Any
     ) -> None:
-        """Render, minify, and write a Jinja template."""
+        """Render, safely minify, and write a Jinja template."""
         dest = (self.publish_dir / rel_dest).resolve()
         if not dest.is_relative_to(self.publish_dir):
             raise ValueError(f"Path traversal detected: {rel_dest}")
@@ -206,14 +230,13 @@ class SiteBuilder:
 
         rendered = self.env.get_template(template_name).render(**context)
 
-        # Minify HTML output
         if dest.suffix.lower() == ".html":
-            rendered = htmlmin.minify(
+            rendered = minify_html.minify(
                 rendered,
-                remove_comments=True,
-                remove_empty_space=True,
-                reduce_empty_attributes=True,
-                remove_optional_attribute_quotes=False,
+                minify_css=True,
+                minify_js=True,
+                keep_closing_tags=True,
+                keep_html_and_head_opening_tags=True,
             )
 
         dest.write_text(rendered, encoding="utf-8")
@@ -223,6 +246,7 @@ class SiteBuilder:
         """Process all Markdown files, write individual pages, and return published posts."""
         posts: list[Page] = []
         seen_destinations: set[Path] = set()
+        site_url = self.site_config["site_url"]
 
         for filepath in sorted(self.content_dir.rglob("*.md")):
             logger.info("Processing %s", filepath)
@@ -237,7 +261,7 @@ class SiteBuilder:
                 raise ValueError(f"Duplicate route detected: {dest}")
             seen_destinations.add(dest)
 
-            self.render_to_file("post.html", dest, **page.to_context())
+            self.render_to_file("post.html", dest, **page.to_context(site_url))
 
             if not page.fixed_page:
                 posts.append(page)
@@ -249,10 +273,15 @@ class SiteBuilder:
         logger.info("Starting site build")
         self.clean_output_directory()
         posts = self.build_pages()
+        site_url = self.site_config["site_url"].rstrip("/")
 
         # Render listings, feed, and error pages
-        self.render_to_file("home.html", "index.html", posts=posts[:10])
-        self.render_to_file("all.html", "all/index.html", posts=posts)
+        self.render_to_file(
+            "home.html", "index.html", posts=posts[:10], canonical_url=f"{site_url}/"
+        )
+        self.render_to_file(
+            "all.html", "all/index.html", posts=posts, canonical_url=f"{site_url}/all/"
+        )
         self.render_to_file("feed.xml", "feed.xml", posts=posts[:20])
         self.render_to_file(
             "post.html",
@@ -262,6 +291,7 @@ class SiteBuilder:
             fixed_page=True,
             draft=False,
             datetime=None,
+            canonical_url=f"{site_url}/404.html",
         )
         logger.info("Build completed successfully. Published %d posts.", len(posts))
 
