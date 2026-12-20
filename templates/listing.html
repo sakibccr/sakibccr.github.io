@@ -7,7 +7,8 @@
         {%- for item in pages %}
         <li>
             {% if item.published_at %}
-            <time datetime="{{ item.published_at.isoformat() }}">{{ item.published_at.strftime('%b %d, %Y') }}</time>
+            <time datetime="{{ item.published_at.isoformat() }}">{{ item.published_at.strftime('%b %d, %Y').lower()
+                }}</time>
             {% endif %}
             <a href="{{ item.url }}">{{ item.title }}</a>
         </li>

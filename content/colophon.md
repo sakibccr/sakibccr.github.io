@@ -1,10 +1,9 @@
-+++
-title = "Colophon"
+---
+title = "colophon"
 slug = "colophon"
-fixed_page = true
-draft = false
-+++
+category = "page"
+---
 
-This website is built using a single file static site generator written by me. The idea of it came from the elegent [makesite.py](https://github.com/sunainapai/makesite).
+this site is build using a simple python script. the idea of such a script came from this one. during development, google's llm was used. for the css style, openai's llm was used.
 
-Doing this instead of using Hugo, Jekyll or Pelican gives me the freedom to do it my way. One downside of this is the longer build times.
+the posts themselves are always written by me. no llm is used in any part of the process of writing.

@@ -2,9 +2,9 @@
     color-scheme: light;
 
     /* Palette - Warm Paper & Charcoal */
-    --ground: #fcfbf9;
+    --bg: #fcfbf9;
     --surface: #f4f2ee;
-    --ink: #1a1918;
+    --fg: #1a1918;
     --muted: #5c5955;
     --rule: #e2dfd9;
     --link: #1d4ed8;
@@ -30,7 +30,7 @@
 }
 
 html {
-    background: var(--ground);
+    background: var(--bg);
     scroll-behavior: smooth;
     scroll-padding-top: 2rem;
 }
@@ -43,7 +43,7 @@ body {
     margin: 0 auto;
     padding: 0 clamp(1rem, 5vw, 2rem);
 
-    color: var(--ink);
+    color: var(--fg);
     font-family: var(--serif);
     font-size: clamp(1rem, 0.96rem + 0.25vw, 1.125rem);
     line-height: 1.7;
@@ -70,7 +70,7 @@ nav {
 
 nav a,
 nav a:visited {
-    color: var(--ink);
+    color: var(--fg);
     font-family: var(--handwritten);
     font-size: 1.45rem;
     font-weight: 700;
@@ -226,18 +226,18 @@ a:visited {
 }
 
 a:hover {
-    color: var(--ink);
+    color: var(--fg);
 }
 
 :focus-visible {
-    outline: 2px solid var(--ink);
+    outline: 2px solid var(--fg);
     outline-offset: 3px;
     border-radius: 2px;
 }
 
 ::selection {
-    color: var(--ground);
-    background: var(--ink);
+    color: var(--bg);
+    background: var(--fg);
 }
 
 /* Blockquotes & Code */

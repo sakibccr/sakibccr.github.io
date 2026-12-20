@@ -5,7 +5,7 @@ cd -- "$(dirname -- "$0")"
 echo "Initiating build..."
 BUILD_DIR="_site"
 echo "Converting markdown to html..."
-python makesite.py
+python mks.py
 
 echo "Build complete."
 echo "Starting python server..."

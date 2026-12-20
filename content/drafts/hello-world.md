@@ -1,3 +1,9 @@
+---
+title: hello world
+slug: hello-world
+category: post
+---
+
 there's an internet saying that floats around: "whenever a developer publishes their blog, they start with explaining how their own static site generator works." so here's mine:
 
 i wanted something dead simple. before going into the static site generator script itself, couple of ground rules about the design first:

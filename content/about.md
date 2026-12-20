@@ -1,16 +1,13 @@
-+++
-title = "About"
+---
+title = "about"
 slug = "about"
-fixed_page = true
-draft = false
-+++
+category = "page"
+---
 
-<img class="roundphoto" src="/static/assets/images/sakib.jpg">
+my name is _sakib hasan_. i am a dhaka based software developer. my main specialties are software architecture and all things python.
 
-My name is _Sakib Hasan_. I am a Dhaka based software developer. My main specialties are software architecture and all things Python.
+i am an enthusiastic problem solver. i believe anyone can solve any problem with the right tools, attitude and environment.
 
-I am an enthusiastic problem solver. I believe anyone can solve any problem with the right tools and environment.
+if you want to reach out to me, shoot me an email: <em>me</em> at <em>reveille</em> dot <em>xyz</em>.
 
-If you want to reach out to me, shoot me an email: <em>me</em> at <em>reveille</em> dot <em>xyz</em>.
-
-Thanks for stopping by! Come again soon!
+thanks for stopping by! come again soon!

@@ -4,6 +4,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import frontmatter
+import htmlmin
 import markdown
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -13,7 +14,10 @@ STATIC = Path("static")
 OUTPUT = Path("_site")
 NOW = datetime.now()
 
-md = markdown.Markdown(extensions=["fenced_code", "tables"])
+md = markdown.Markdown(
+    extensions=["fenced_code", "tables", "markdown_mermaidjs", "codehilite"],
+    extension_configs={"codehilite": {"linenos": "inline"}},
+)
 
 
 def render_markdown(text: str) -> str:
@@ -48,11 +52,9 @@ class Page:
         slug = str(raw_slug) if raw_slug else source.stem
 
         raw_title = meta.get("title")
-        title = (
-            str(raw_title) if raw_title is not None else slug.replace("-", " ").title()
-        )
+        title = str(raw_title) if raw_title is not None else slug.replace("-", " ")
 
-        raw_date = meta.get("date")
+        raw_date = meta.get("published_at")
         published_at: datetime | None = None
         if isinstance(raw_date, datetime):
             published_at = raw_date
@@ -138,7 +140,9 @@ def render_page(page: Page, output_dir: Path = OUTPUT) -> None:
     html = env.get_template(page.template).render(**context, now=NOW)
     out = output_dir / page.destination
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(html, encoding="utf-8")
+    out.write_text(
+        htmlmin.minify(html, remove_optional_attribute_quotes=False), encoding="utf-8"
+    )
 
 
 def copy_static(static_dir: Path = STATIC, output_dir: Path = OUTPUT) -> None:
@@ -162,10 +166,10 @@ def build(
     feed = by_category(content_pages, "blog", "til")
 
     lists: list[Page] = [
-        ListPage(slug="", title="Home", pages=feed[:5], template="home.html"),
-        ListPage(slug="blog", title="Blog", pages=posts),
-        ListPage(slug="til", title="TIL", pages=tils),
-        ListPage(slug="archive", title="Archive", pages=feed),
+        ListPage(slug="", title="home", pages=feed[:5], template="home.html"),
+        ListPage(slug="blog", title="blog", pages=posts),
+        ListPage(slug="til", title="til", pages=tils),
+        ListPage(slug="archive", title="archive", pages=feed),
     ]
 
     for page in [*lists, *content_pages]:
