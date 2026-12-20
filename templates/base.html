@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{% if title %}{{ title }} — reveille.xyz{% else %}reveille.xyz{% endif %}</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Shadows+Into+Light&text={{ tld | urlencode }}&display=swap"
+        rel="stylesheet" />
+
+    <link rel="stylesheet" href="/static/css/styles.css" />
+    <meta name="description" content="Personal blog of Sakib Hasan." />
+    <meta name="author" content="Sakib Hasan" />
+    {%- block head %}{% endblock %}
+</head>
+
+<body>
+    <nav>
+        <a href="/">reveille.xyz</a>
+    </nav>
+
+    <main>{% block content -%}{%- endblock %}</main>
+
+    <footer>
+        <p><span class="copyleft">&copy;</span> No rights reserved.</p>
+    </footer>
+</body>
+
+</html>

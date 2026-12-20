@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block content -%}
+<section>
+    <p>In one of my several lives, I'm supposed to be a writer. In this silly blog, I'm trying to learn how.</p>
+</section>
+
+<section>
+    <h2>Recent writings</h2>
+    <ul>
+        {%- for item in pages %}
+        <li>
+            {% if item.published_at %}
+            <time datetime="{{ item.published_at.isoformat() }}">{{ item.published_at.strftime('%b %d, %Y') }}</time>
+            {% endif %}
+            <a href="{{ item.url }}">{{ item.title }}</a>
+        </li>
+        {%- endfor %}
+    </ul>
+</section>
+
+<section>
+    <h2>Projects</h2>
+    <ul>
+        <li><a href="https://github.com/sakibccr/jrnl2web" target="_blank">jrnl2web</a> &mdash; Turn
+            <code>jrnl.sh</code> entries into a website.</li>
+        <li><a href="https://github.com/sakibccr/clank" target="_blank">Clank</a> &mdash; Command line audio
+            notifications.</li>
+    </ul>
+</section>
+
+<section>
+    <h2>Elsewhere</h2>
+    <ul>
+        <li><a target="_blank" href="https://github.com/sakibccr">GitHub</a></li>
+        <li><a rel="me" target="_blank" href="https://mastodon.social/@reveille">Mastodon</a></li>
+    </ul>
+</section>
+
+<section>
+    <h2>Contact</h2>
+    <p><em>me</em> at <em>reveille</em> dot <em>xyz</em>.</p>
+</section>
+{%- endblock %}

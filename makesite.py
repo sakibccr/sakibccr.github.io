@@ -1,301 +1,182 @@
-from __future__ import annotations
-
-import datetime as dt
-import email.utils
-import html
-import logging
-import re
 import shutil
-import tomllib
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
-from typing import Any
 
+import frontmatter
 import markdown
-import minify_html
 from jinja2 import Environment, FileSystemLoader, select_autoescape
-from slugify import slugify
 
-logger = logging.getLogger(__name__)
+CONTENT = Path("content")
+TEMPLATES = Path("templates")
+STATIC = Path("static")
+OUTPUT = Path("_site")
+NOW = datetime.now()
 
-FRONTMATTER_RE = re.compile(
-    r"\A\+\+\+[ \t]*\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n|\Z)",
-    re.DOTALL,
+md = markdown.Markdown(extensions=["fenced_code", "tables"])
+
+
+def render_markdown(text: str) -> str:
+    md.reset()
+    return md.convert(text)
+
+
+env = Environment(
+    loader=FileSystemLoader(TEMPLATES),
+    autoescape=select_autoescape(["html"]),
 )
-FIRST_P_RE = re.compile(r"<p>(.*?)</p>", re.DOTALL)
-TAG_RE = re.compile(r"<[^>]+>")
-
-
-def to_rfc822(val: dt.datetime | None) -> str:
-    """Format datetime according to RFC 822 for RSS feeds."""
-    if not val:
-        return ""
-    if isinstance(val, dt.date) and not isinstance(val, dt.datetime):
-        val = dt.datetime.combine(val, dt.time.min, tzinfo=dt.UTC)
-    elif val.tzinfo is None:
-        val = val.replace(tzinfo=dt.UTC)
-    return email.utils.format_datetime(val)
-
-
-def extract_description(html_content: str, max_len: int = 160) -> str:
-    """Extract a plain-text meta description from opening paragraphs."""
-    paragraphs = [
-        " ".join(html.unescape(TAG_RE.sub("", m)).split())
-        for m in FIRST_P_RE.findall(html_content)
-    ]
-    text = " ".join(p for p in paragraphs if p)
-    if not text:
-        return ""
-    if len(text) <= max_len:
-        return text
-    return text[:max_len].rsplit(" ", 1)[0].rstrip(".,;:") + "..."
+env.filters["markdown"] = render_markdown
 
 
 @dataclass(frozen=True)
 class Page:
-    """Represents a parsed content page or blog post."""
-
-    source: Path
-    title: str
     slug: str
-    content: str
-    datetime: dt.datetime | None
-    fixed_page: bool = False
-    draft: bool = False
-    metadata: dict[str, Any] = field(default_factory=dict, repr=False)
+    title: str
+    body: str = ""
+    source: Path = Path()
+    category: str = "page"
+    published_at: datetime | None = None
+    template: str = "page.html"
+    metadata: dict[str, object] = field(default_factory=dict, repr=False)
+
+    @classmethod
+    def from_file(cls, source: Path, category: str) -> "Page":
+        post = frontmatter.load(source)
+        meta: dict[str, object] = dict(post.metadata)
+
+        raw_slug = meta.get("slug")
+        slug = str(raw_slug) if raw_slug else source.stem
+
+        raw_title = meta.get("title")
+        title = (
+            str(raw_title) if raw_title is not None else slug.replace("-", " ").title()
+        )
+
+        raw_date = meta.get("date")
+        published_at: datetime | None = None
+        if isinstance(raw_date, datetime):
+            published_at = raw_date
+        elif isinstance(raw_date, date):
+            published_at = datetime.combine(raw_date, datetime.min.time())
+        elif raw_date is not None:
+            raise ValueError(f"Invalid date in {source}: {raw_date!r}")
+
+        return cls(
+            slug=slug,
+            title=title,
+            body=post.content,
+            source=source,
+            category=category,
+            published_at=published_at,
+            metadata=meta,
+        )
 
     @property
     def destination(self) -> Path:
-        """Calculate relative file destination path."""
-        if self.fixed_page:
-            return Path(self.slug) / "index.html"
-        if not self.datetime:
-            raise ValueError(
-                f"Post {self.source} requires a datetime to compute destination"
-            )
+        if self.category == "page":
+            return Path(self.slug, "index.html")
+        if self.published_at is None:
+            return Path(self.category, self.slug, "index.html")
         return Path(
-            self.source.parent.name,
-            f"{self.datetime.strftime('%Y-%m-%d')}-{self.slug}",
-            "index.html",
+            self.category, f"{self.published_at:%Y-%m-%d}-{self.slug}", "index.html"
         )
 
     @property
     def url(self) -> str:
-        """Calculate canonical relative URL."""
-        return f"/{self.destination.parent.as_posix()}/"
-
-    def __getitem__(self, key: str) -> Any:
-        """Allow backwards-compatible dict-style access in Jinja templates."""
-        if hasattr(self, key):
-            return getattr(self, key)
-        return self.metadata[key]
-
-    def to_context(self, site_url: str = "") -> dict[str, Any]:
-        """Export page attributes as flat template context."""
-        base = site_url.rstrip("/")
-        full_url = f"{base}{self.url}" if base else self.url
-        auto_desc = extract_description(self.content)
-
-        context: dict[str, Any] = {
-            "canonical_url": full_url,
-            **({"description": auto_desc} if auto_desc else {}),
-            **self.metadata,
-            "title": self.title,
-            "slug": self.slug,
-            "content": self.content,
-            "datetime": self.datetime,
-            "fixed_page": self.fixed_page,
-            "draft": self.draft,
-            "url": self.url,
-            "page": self,
-        }
-        return context
-
-    @classmethod
-    def from_file(cls, filepath: Path, md: markdown.Markdown) -> Page:
-        """Parse frontmatter and compile Markdown into a Page instance."""
-        text = filepath.read_text(encoding="utf-8")
-        match = FRONTMATTER_RE.match(text)
-        meta, body = (
-            (tomllib.loads(match.group(1)), text[match.end() :])
-            if match
-            else ({}, text)
-        )
-
-        is_page = bool(meta.get("fixed_page", False))
-        is_draft = bool(meta.get("draft", False))
-        parsed_dt = meta.get("datetime")
-
-        if not is_page and not is_draft and not parsed_dt:
-            raise ValueError(f"Missing required metadata 'datetime' in {filepath}")
-
-        # Normalize date-only and naive datetimes to UTC so sorting never fails
-        if isinstance(parsed_dt, dt.date) and not isinstance(parsed_dt, dt.datetime):
-            parsed_dt = dt.datetime.combine(parsed_dt, dt.time.min, tzinfo=dt.UTC)
-        elif isinstance(parsed_dt, dt.datetime) and parsed_dt.tzinfo is None:
-            parsed_dt = parsed_dt.replace(tzinfo=dt.UTC)
-
-        md.reset()
-        title = meta.get("title", filepath.stem)
-        slug = slugify(meta.get("slug") or title) or filepath.stem
-
-        return cls(
-            source=filepath,
-            title=title,
-            slug=slug,
-            content=md.convert(body),
-            datetime=parsed_dt,
-            fixed_page=is_page,
-            draft=is_draft,
-            metadata=meta,
-        )
+        parent = self.destination.parent.as_posix()
+        return "/" if parent == "." else f"/{parent}/"
 
 
-class SiteBuilder:
-    def __init__(
-        self,
-        content_dir: str,
-        publish_dir: str,
-        static_dir: str,
-        layout_dir: str,
-        config_filename: str = "config.toml",
-    ):
-        self.base_dir = Path(__file__).resolve().parent
-        self.content_dir = (self.base_dir / content_dir).resolve()
-        self.publish_dir = (self.base_dir / publish_dir).resolve()
-        self.static_dir = (self.base_dir / static_dir).resolve()
-        self.layout_dir = (self.base_dir / layout_dir).resolve()
+@dataclass(frozen=True)
+class ListPage(Page):
+    pages: tuple[Page, ...] = ()
+    category: str = "list"
+    template: str = "listing.html"
 
-        config_path = self.base_dir / config_filename
-        file_config: dict[str, Any] = {}
-        if config_path.is_file():
-            logger.info("Loading configuration from %s", config_path)
-            with open(config_path, "rb") as f:
-                file_config = tomllib.load(f)
-        else:
-            logger.warning(
-                "Config file not found at %s. Using default settings.", config_path
-            )
+    @property
+    def destination(self) -> Path:
+        return Path("index.html") if self.slug == "" else Path(self.slug, "index.html")
 
-        self.build_time = dt.datetime.now(dt.UTC)
 
-        self.site_config: dict[str, Any] = {
-            "tld": "reveille.xyz",
-            "author": "Sakib Hasan",
-            "site_url": "https://reveille.xyz",
-            **file_config,
-            "build_time": self.build_time,
-            "now": self.build_time,
-            "static_dir": self.static_dir.name,
-        }
+def load_pages(content_dir: Path = CONTENT) -> list[Page]:
+    if not content_dir.exists():
+        return []
 
-        self.env = Environment(
-            loader=FileSystemLoader(self.layout_dir),
-            autoescape=select_autoescape(enabled_extensions=("html", "htm", "xml")),
-        )
-        self.env.filters["rfc822_date"] = to_rfc822
-        self.env.globals.update(self.site_config)
+    pages: list[Page] = []
 
-        self.md = markdown.Markdown(
-            extensions=["extra", "codehilite", "toc", "sane_lists"]
-        )
+    def add_if_published(source: Path, category: str) -> None:
+        page = Page.from_file(source, category=category)
+        if page.metadata.get("draft") is True:
+            return
+        pages.append(page)
 
-    def clean_output_directory(self) -> None:
-        """Prepare publish directory while preventing accidental source deletion."""
-        for path in (self.base_dir, self.content_dir, self.static_dir, self.layout_dir):
-            if self.publish_dir == path or path.is_relative_to(self.publish_dir):
-                raise ValueError(
-                    f"Publish directory cannot enclose source path: {path}"
-                )
+    for source in sorted(content_dir.glob("*.md")):
+        add_if_published(source, category="page")
 
-        if not self.static_dir.is_dir():
-            raise FileNotFoundError(f"Static directory not found: {self.static_dir}")
+    for folder in sorted(content_dir.iterdir()):
+        if not folder.is_dir() or folder.name == "drafts":
+            continue
+        for source in sorted(folder.rglob("*.md")):
+            add_if_published(source, category=folder.name)
 
-        if self.publish_dir.exists():
-            shutil.rmtree(self.publish_dir)
-        self.publish_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(
-            self.static_dir, self.publish_dir / self.static_dir.name, dirs_exist_ok=True
-        )
+    return pages
 
-    def render_to_file(
-        self, template_name: str, rel_dest: str | Path, **context: Any
-    ) -> None:
-        """Render, safely minify, and write a Jinja template."""
-        dest = (self.publish_dir / rel_dest).resolve()
-        if not dest.is_relative_to(self.publish_dir):
-            raise ValueError(f"Path traversal detected: {rel_dest}")
 
-        dest.parent.mkdir(parents=True, exist_ok=True)
+def by_category(pages: list[Page], *categories: str) -> tuple[Page, ...]:
+    allowed = set(categories)
+    matched = [p for p in pages if p.category in allowed]
+    return tuple(
+        sorted(matched, key=lambda p: p.published_at or datetime.min, reverse=True)
+    )
 
-        rendered = self.env.get_template(template_name).render(**context)
 
-        if dest.suffix.lower() == ".html":
-            rendered = minify_html.minify(
-                rendered,
-                minify_css=True,
-                minify_js=True,
-                keep_closing_tags=True,
-                keep_html_and_head_opening_tags=True,
-            )
+def render_page(page: Page, output_dir: Path = OUTPUT) -> None:
+    context: dict[str, object] = {"title": page.title, "page": page}
+    if isinstance(page, ListPage):
+        context["pages"] = page.pages
 
-        dest.write_text(rendered, encoding="utf-8")
-        logger.info("Generated %s", dest)
+    html = env.get_template(page.template).render(**context, now=NOW)
+    out = output_dir / page.destination
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(html, encoding="utf-8")
 
-    def build_pages(self) -> list[Page]:
-        """Process all Markdown files, write individual pages, and return published posts."""
-        posts: list[Page] = []
-        seen_destinations: set[Path] = set()
-        site_url = self.site_config["site_url"]
 
-        for filepath in sorted(self.content_dir.rglob("*.md")):
-            logger.info("Processing %s", filepath)
-            page = Page.from_file(filepath, self.md)
+def copy_static(static_dir: Path = STATIC, output_dir: Path = OUTPUT) -> None:
+    if not static_dir.exists():
+        return
+    shutil.copytree(static_dir, output_dir / static_dir.name, dirs_exist_ok=True)
 
-            if page.draft:
-                logger.info("Skipping draft: %s", filepath)
-                continue
 
-            dest = page.destination
-            if dest in seen_destinations:
-                raise ValueError(f"Duplicate route detected: {dest}")
-            seen_destinations.add(dest)
+def build(
+    content_dir: Path = CONTENT,
+    static_dir: Path = STATIC,
+    output_dir: Path = OUTPUT,
+) -> None:
+    if output_dir.exists():
+        shutil.rmtree(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-            self.render_to_file("post.html", dest, **page.to_context(site_url))
+    content_pages = load_pages(content_dir)
+    posts = by_category(content_pages, "blog")
+    tils = by_category(content_pages, "til")
+    feed = by_category(content_pages, "blog", "til")
 
-            if not page.fixed_page:
-                posts.append(page)
+    lists: list[Page] = [
+        ListPage(slug="", title="Home", pages=feed[:5], template="home.html"),
+        ListPage(slug="blog", title="Blog", pages=posts),
+        ListPage(slug="til", title="TIL", pages=tils),
+        ListPage(slug="archive", title="Archive", pages=feed),
+    ]
 
-        return sorted(posts, key=lambda p: p.datetime, reverse=True)
+    for page in [*lists, *content_pages]:
+        render_page(page, output_dir)
 
-    def build(self) -> None:
-        """Run the full site build pipeline."""
-        logger.info("Starting site build")
-        self.clean_output_directory()
-        posts = self.build_pages()
-        site_url = self.site_config["site_url"].rstrip("/")
+    copy_static(static_dir, output_dir)
 
-        # Render listings, feed, and error pages
-        self.render_to_file(
-            "home.html", "index.html", posts=posts[:10], canonical_url=f"{site_url}/"
-        )
-        self.render_to_file(
-            "all.html", "all/index.html", posts=posts, canonical_url=f"{site_url}/all/"
-        )
-        self.render_to_file("feed.xml", "feed.xml", posts=posts[:20])
-        self.render_to_file(
-            "post.html",
-            "404.html",
-            title="404 - Page Not Found",
-            content="<p>The page you are looking for does not exist.</p>",
-            fixed_page=True,
-            draft=False,
-            datetime=None,
-            canonical_url=f"{site_url}/404.html",
-        )
-        logger.info("Build completed successfully. Published %d posts.", len(posts))
+    print(
+        f"Built {len(content_pages)} content pages and {len(lists)} list pages in {output_dir}/"
+    )
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
-    SiteBuilder("content", "_site", "static", "layout").build()
+    build()
